@@ -3841,6 +3841,20 @@ async fn run_apply_from_plan_locked_owned(
                     )
                 })?;
             let plan = checked_plan_file.plan();
+            // Redraw with the same prior authoring view that live planning
+            // builds from state, so provider-filled attributes that were never
+            // authored (such as `identifier`) are not shown as removed on a
+            // replaced resource. A moved destination takes the view of its
+            // persisted source row, matching the live plan context.
+            let mut prev_explicit = state_file
+                .as_ref()
+                .map(StateFile::build_explicit)
+                .unwrap_or_default();
+            for movement in plan.move_authorities() {
+                if let Some(keys) = prev_explicit.remove(movement.from()) {
+                    prev_explicit.insert(movement.to().clone(), keys);
+                }
+            }
 
             // Admit upstream values before cleanup writes or binding installation.
             let upstream_snapshot = super::plan::admit_saved_upstream_snapshot(
@@ -3942,7 +3956,7 @@ async fn run_apply_from_plan_locked_owned(
                     &historical_display,
                     Some(wiring.schemas()),
                     &HashMap::new(),
-                    None,
+                    Some(&prev_explicit),
                     None,
                     &provider,
                     carina_core::detail_rows::DetailComparisons::RecordedEffects,
@@ -3991,7 +4005,7 @@ async fn run_apply_from_plan_locked_owned(
                 &historical_display,
                 Some(wiring.schemas()),
                 &HashMap::new(),
-                None,
+                Some(&prev_explicit),
                 None,
                 &provider,
                 carina_core::detail_rows::DetailComparisons::RecordedEffects,
